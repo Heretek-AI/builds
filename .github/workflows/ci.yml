@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Unit tests
+        run: python3 -m unittest discover tests
+      - name: Python lint
+        run: uvx --no-build ruff@0.17.8 check --line-length 120 .
+      - name: Shell lint
+        run: uvx --no-build --from shellcheck-py==0.11.0.1 shellcheck --shell=sh recipes/*/*.sh
+      - name: Workflow syntax
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color
+      - name: Workflow security
+        run: uvx --no-build zizmor@1.33.1 --format=github .
+        env:
+          GH_TOKEN: ${{ github.token }}

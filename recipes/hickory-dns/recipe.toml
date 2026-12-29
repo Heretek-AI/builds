@@ -1,0 +1,18 @@
+name = "hickory-dns"
+summary = "Hickory DNS, a DNS server written in Rust, ready to run."
+homepage = "https://github.com/hickory-dns/hickory-dns"
+license = "MIT OR Apache-2.0"
+repo = "https://github.com/hickory-dns/hickory-dns"
+tag = 'v(\d+\.\d+\.\d+)'
+# Raise this to publish the same upstream version again after changing the recipe.
+revision = 1
+
+image = "rust:1-bullseye@sha256:4730e387a220a08a365c77da3096544dde214f9d796c16284d4be45438cad4a9"
+programs = ["bin/hickory-dns"]
+
+test_images = [
+  "ubuntu:22.04@sha256:f8094bc50f643efc04935a4bc01e4050c7e117cfaefc6653c8215aa876f7762f",
+  "debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c",
+  "fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c",
+]
+test_packages = ["python3"]

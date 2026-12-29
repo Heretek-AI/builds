@@ -1,0 +1,163 @@
+name: Build
+
+# Builds every recipe whose upstream project has a new release, and publishes the result.
+#   schedule, push to main: build what has no release here yet, then publish it
+#   pull request: build the recipes the pull request changes, publish nothing
+#   by hand: build one recipe; publishing it is a choice
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      recipe:
+        description: Recipe to build (empty for all with a new upstream release)
+        type: string
+        default: ""
+      publish:
+        description: Publish the result as a release
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  # A half-finished pull request build is worth nothing. A half-finished release is worth finishing.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    name: Find what to build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          RECIPE: ${{ inputs.recipe }}
+        run: |
+          set -euo pipefail
+          names=()
+          force=()
+          if [ "$EVENT" = pull_request ]; then
+            force=(--force)
+            if git diff --quiet "$BASE"...HEAD -- builds.py .github/workflows/build.yml; then
+              mapfile -t names < <(git diff --name-only --diff-filter=d "$BASE"...HEAD -- recipes | cut -d/ -f2 | sort -u)
+              if [ "${#names[@]}" = 0 ]; then
+                echo "jobs=[]" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+          elif [ -n "$RECIPE" ]; then
+            force=(--force)
+            names=("$RECIPE")
+          fi
+          jobs="$(python3 builds.py plan "${force[@]}" -- "${names[@]}")"
+          echo "$jobs" | jq .
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.job.name }}
+    needs: plan
+    if: needs.plan.outputs.jobs != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install patchelf
+        run: sudo apt-get update -q && sudo apt-get install -qy patchelf
+      - name: Build, check and test
+        env:
+          NAME: ${{ matrix.job.name }}
+          REF: ${{ matrix.job.ref }}
+        run: python3 builds.py build "$NAME" --ref "$REF"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.job.name }}
+          path: dist/${{ matrix.job.name }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
+  publish:
+    name: Publish ${{ matrix.job.name }}
+    needs: [plan, build]
+    # One project failing to build does not hold back the others: each is looked up by its own artifact below.
+    if: >-
+      !cancelled() && needs.plan.outputs.jobs != '' && needs.plan.outputs.jobs != '[]' &&
+      github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.publish)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NAME: ${{ matrix.job.name }}
+      TAG: ${{ matrix.job.tag }}
+      PREVIEW: ${{ matrix.job.preview }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: download
+        continue-on-error: true
+        with:
+          name: ${{ matrix.job.name }}
+          path: dist
+      - name: Publish the release
+        id: release
+        if: steps.download.outcome == 'success'
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c -- *.sha256)
+          flags=(--latest=false)
+          if [ "$PREVIEW" = true ]; then flags+=(--prerelease); fi
+          # A draft until every file is uploaded, so nobody sees half a release.
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --notes-file dist/notes.md "${flags[@]}" \
+            dist/*.tar.gz dist/*.sha256
+          gh release edit "$TAG" --draft=false
+      - name: Report the result in an issue
+        if: always()
+        env:
+          PUBLISHED: ${{ steps.release.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          title="$NAME does not build"
+          issue="$(gh issue list --state open --limit 200 --json number,title |
+            jq -r --arg title "$title" 'map(select(.title == $title))[0].number // empty')"
+          if [ "$PUBLISHED" = true ]; then
+            if [ -n "$issue" ]; then gh issue close "$issue" --comment "Fixed: $TAG is published. $RUN_URL"; fi
+            exit 0
+          fi
+          if [ -z "$issue" ]; then
+            gh issue create --title "$title" --body "Building $TAG failed. The last good release stays available. $RUN_URL"
+          fi
+          echo "::error::$TAG was not published"
+          exit 1
