@@ -203,8 +203,8 @@ def elf_files(folder):
 
 def parse_dynamic(text):
     """The libraries a file needs, and where it looks for them, from `readelf -d`."""
-    needed = re.findall(r"\(NEEDED\).*\[(.+?)\]", text)
-    rpath = re.findall(r"\((?:RPATH|RUNPATH)\).*\[(.*?)\]", text)
+    needed = re.findall(r"\(NEEDED\)[^\[\n]*\[([^\]\n]+)\]", text)
+    rpath = re.findall(r"\((?:RPATH|RUNPATH)\)[^\[\n]*\[([^\]\n]*)\]", text)
     return needed, rpath
 
 
@@ -257,20 +257,24 @@ def make_portable(bundle):
             run("patchelf", "--remove-rpath", path)
 
 
+def check_elf(path, where, present):
+    """Why one program or library would not start on another machine."""
+    needed, rpaths = dynamic(path)
+    for name in sorted(set(needed) - SYSTEM_LIBS - present):
+        yield f"{where} needs {name}, which is not in the bundle"
+    for rpath in rpaths:
+        if any(not part.startswith("$ORIGIN") for part in rpath.split(":")):
+            yield f"{where} looks for libraries outside the bundle: {rpath}"
+    if bad := too_new(output("readelf", "-VW", path)):
+        yield f"{where} needs a newer system than Ubuntu 22.04: {', '.join(bad)}"
+
+
 def check_bundle(bundle, recipe):
     """Everything that can be proved about a bundle without a GPU. Returns the problems found."""
     problems = []
     present = {p.name for p in (bundle / "lib").glob("*")}
     for path in elf_files(bundle):
-        where = path.relative_to(bundle)
-        needed, rpaths = dynamic(path)
-        for name in set(needed) - SYSTEM_LIBS - present:
-            problems.append(f"{where} needs {name}, which is not in the bundle")
-        for rpath in rpaths:
-            if any(not part.startswith("$ORIGIN") for part in rpath.split(":")):
-                problems.append(f"{where} looks for libraries outside the bundle: {rpath}")
-        if bad := too_new(output("readelf", "-VW", path)):
-            problems.append(f"{where} needs a newer system than Ubuntu 22.04: {', '.join(bad)}")
+        problems += check_elf(path, path.relative_to(bundle), present)
     for name in recipe["programs"]:
         if not os.access(bundle / name, os.X_OK):
             problems.append(f"{name} is missing or cannot be run")
