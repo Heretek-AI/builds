@@ -5,7 +5,7 @@
 ## Before you start
 
 - A Strix Halo machine running Linux. No other graphics card works with this download.
-- Python 3, and Hugging Face's download tool: `pipx install huggingface_hub`
+- Python 3. Most systems have it already.
 - Permission to use the graphics card: `sudo usermod -aG render,video "$USER"`, then log out and in.
 - For the large models, let the graphics card use more of your memory, then restart:
 
