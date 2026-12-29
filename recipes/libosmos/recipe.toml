@@ -27,7 +27,7 @@ programs = ["bin/osmos-serve"]
 
 [rocm]
 version = "10.2.0"
-sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+sha256 = "3bc04f04dd07a1efe06ede8f52432000f3558b02f5195d980392d2c44bfc8572"
 licenses = ["hip", "rocr", "amd_comgr", "rocprofiler-register"]
 # Large parts of ROCm that libosmos does not use.
 skip = ["*/libMIOpen*", "*/librpp*", "*/libdevice_conv_operations.a", "*/librocshmem.a", "*/librocroller*", "*/libhiptensor*", "*/lib/rdc", "*/lib/hipblaslt", "*/lib/rocblas"]
