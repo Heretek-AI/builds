@@ -4,11 +4,12 @@
 # _GNU_SOURCE: Ubuntu 22.04's C library only offers some functions (memmem) when asked for them.
 make -j"$JOBS" serve api HIP_ARCH=gfx1151 CC="gcc-12 -D_GNU_SOURCE=" HIPCC="/opt/rocm/bin/hipcc -Wno-error=hip-deprecated-builtins"
 
-mkdir -p /bundle/bin /bundle/include/osmos /bundle/tools
+mkdir -p /bundle/bin /bundle/tools
 cp bin/osmos-serve bin/osmos-api /bundle/bin/
 
-# libosmos's own installer downloads models and writes their settings. It reads its version from version.h.
-cp include/osmos/version.h /bundle/include/osmos/
+# libosmos's own installer downloads models and writes their settings. It reads version numbers and data
+# types from the C headers.
+cp -R include /bundle/
 cp -R tools/install tools/convert /bundle/tools/
 rm -f /bundle/tools/*/test_*.py
 
