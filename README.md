@@ -4,7 +4,7 @@ Ready-to-run downloads of projects that are hard to compile. Each one is a singl
 
 | Project | What it is | Runs on |
 | --- | --- | --- |
-| [libosmos](recipes/libosmos/README.md) (preview) | Runs large AI models at home, with an OpenAI-compatible API | AMD Strix Halo (Ryzen AI Max) |
+| [libosmos](recipes/libosmos/README.md) | Runs large AI models at home, with an OpenAI-compatible API | AMD Strix Halo (Ryzen AI Max) |
 | [Hickory DNS](recipes/hickory-dns/README.md) | A DNS server written in Rust | Any 64-bit Intel or AMD machine |
 
 Get them from [Releases](../../releases). They work on Ubuntu 22.04 and newer, Debian 12 and newer, and current Fedora.
