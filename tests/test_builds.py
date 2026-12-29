@@ -39,18 +39,23 @@ class Tags(unittest.TestCase):
 
 class Plan(unittest.TestCase):
     def plan(self, released, force=False):
-        with mock.patch.object(builds, "resolve", return_value=("v1.2.3", "1.2.3")), \
+        recipe = {**builds.load("libosmos"), "revision": 2}
+        with mock.patch.object(builds, "load", return_value=recipe), \
+                mock.patch.object(builds, "resolve", return_value=("v1.2.3", "1.2.3")), \
                 mock.patch.object(builds, "is_released", side_effect=lambda tag: tag in released):
             return [job["tag"] for job in builds.plan(["libosmos"], force)]
 
     def test_builds_what_has_no_release_yet(self):
-        self.assertEqual(self.plan(set()), ["libosmos-1.2.3-1"])
+        self.assertEqual(self.plan(set()), ["libosmos-1.2.3-2"])
 
     def test_skips_what_is_released(self):
-        self.assertEqual(self.plan({"libosmos-1.2.3-1"}), [])
+        self.assertEqual(self.plan({"libosmos-1.2.3-2"}), [])
+
+    def test_a_raised_revision_is_built_again(self):
+        self.assertEqual(self.plan({"libosmos-1.2.3-1"}), ["libosmos-1.2.3-2"])
 
     def test_force_builds_it_anyway(self):
-        self.assertEqual(self.plan({"libosmos-1.2.3-1"}, force=True), ["libosmos-1.2.3-1"])
+        self.assertEqual(self.plan({"libosmos-1.2.3-2"}, force=True), ["libosmos-1.2.3-2"])
 
     def test_an_api_failure_is_not_taken_for_no_release(self):
         broken = subprocess.CompletedProcess([], 1, "", "gh: Bad gateway (HTTP 502)")
